@@ -1,0 +1,212 @@
+generator client {
+    provider = "prisma-client-js"
+}
+
+datasource db {
+    provider = "mysql"
+    url      = env("DATABASE_URL")
+}
+
+enum Role {
+    USER
+    ADMIN
+}
+
+enum RequestStatus {
+    PENDING
+    ACCEPTED
+    DECLINED
+}
+
+model User {
+    id             String    @id @default(cuid()) @db.VarChar(25)
+    name           String
+    email          String    @unique
+    hashedPassword String
+    bio            String?   @db.Text
+    gender         String?   @db.VarChar(50)
+    birthdate      DateTime?
+    locationLat    Float?
+    locationLong   Float?
+    role           Role      @default(USER)
+    picture        String?
+    createdAt      DateTime  @default(now())
+    updatedAt      DateTime  @default(now()) @updatedAt
+
+    trips                   Trip[]
+    tripRequests            TripRequest[]
+    sessions                Session[]
+    sentMessages            Message[]          @relation("SentMessages")
+    receivedMessages        Message[]          @relation("ReceivedMessages")
+    uploadedFiles           Media[]
+    notifications           Notification[]
+    emailVerified           Boolean            @default(false)
+    verificationToken       String?
+    tokenExpiry             DateTime?
+    isVerified              Boolean            @default(false)
+    verificationSubmittedAt DateTime?
+    verificationStatus      VerificationStatus @default(PENDING)
+    verificationIdUrl       String?
+    verificationSelfieUrl   String?
+    reportedBy              Report[]           @relation("ReportedReports")
+    reporter                Report[]           @relation("ReporterReports")
+
+    @@index([email], name: "idx_user_email")
+}
+
+enum VerificationStatus {
+    PENDING
+    APPROVED
+    REJECTED
+}
+
+model Media {
+    id       String  @id @default(cuid())
+    name     String
+    size     Int
+    key      String  @unique
+    url      String
+    appUrl   String?
+    type     String
+    fileHash String
+    customId String?
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    uploadedBy User   @relation(fields: [userId], references: [id])
+    userId     String @db.VarChar(25)
+
+    purpose MediaPurpose @default(OTHER)
+    status  MediaStatus  @default(ACTIVE)
+
+    @@index([userId])
+    @@index([fileHash])
+    @@index([type])
+}
+
+enum MediaPurpose {
+    PROFILE_PICTURE
+    TRIP_PHOTO
+    MESSAGE_ATTACHMENT
+    OTHER
+    VERIFICATION_ID
+    VERIFICATION_SELFIE
+}
+
+enum MediaStatus {
+    ACTIVE
+    ARCHIVED
+    DELETED
+}
+
+model Session {
+    id        String   @id
+    userId    String
+    expiresAt DateTime
+    user      User     @relation(fields: [userId], references: [id])
+}
+
+model Trip {
+    id           String   @id @default(cuid()) @db.VarChar(25)
+    userId       String   @db.VarChar(25)
+    destination  String
+    fromLocation String?
+    startDate    DateTime
+    endDate      DateTime
+    description  String?  @db.Text
+    locationLat  Float?
+    locationLong Float?
+    geohash      String?  @db.VarChar(12)
+    createdAt    DateTime @default(now())
+    updatedAt    DateTime @default(now()) @updatedAt
+
+    // Relations
+    user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+    tripRequests TripRequest[]
+    messages     Message[]
+
+    @@index([userId])
+    @@index([geohash], name: "idx_trip_geohash")
+    @@index([startDate], name: "idx_trip_startDate")
+}
+
+model TripRequest {
+    id          String        @id @default(cuid()) @db.VarChar(25)
+    tripId      String        @db.VarChar(25)
+    requesterId String        @db.VarChar(25)
+    status      RequestStatus @default(PENDING)
+    createdAt   DateTime      @default(now())
+    updatedAt   DateTime      @default(now()) @updatedAt
+
+    // Relations
+    trip      Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+    requester User @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+
+    @@index([tripId])
+    @@index([requesterId])
+}
+
+model Message {
+    id         String   @id @default(cuid()) @db.VarChar(25)
+    senderId   String   @db.VarChar(25)
+    receiverId String   @db.VarChar(25)
+    tripId     String   @db.VarChar(25)
+    content    String   @db.Text
+    createdAt  DateTime @default(now())
+
+    // Relations
+    sender   User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+    receiver User @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+    trip     Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+    @@index([tripId])
+    @@index([senderId])
+    @@index([receiverId])
+}
+
+enum NotificationType {
+    TRIP_REQUEST_RECEIVED // When someone requests to join your trip
+    TRIP_REQUEST_ACCEPTED // When your request to join is accepted
+    TRIP_REQUEST_DECLINED // When your request to join is declined
+    NEW_MESSAGE // When you receive a new message
+    VERIFICATION_STATUS_CHANGE // When your verification status changes
+}
+
+enum NotificationStatus {
+    UNREAD
+    READ
+}
+
+model Notification {
+    id        String             @id @default(cuid()) @db.VarChar(25)
+    userId    String             @db.VarChar(25)
+    type      NotificationType
+    status    NotificationStatus @default(UNREAD)
+    title     String
+    message   String             @db.Text
+    metadata  Json? // Store additional data like tripId, requestId etc
+    createdAt DateTime           @default(now())
+    readAt    DateTime?
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId])
+    @@index([status])
+    @@index([createdAt])
+}
+
+model Report {
+    id             String   @id @default(cuid()) @db.VarChar(25)
+    reporterId     String   @db.VarChar(25)
+    reportedUserId String   @db.VarChar(25)
+    reason         String?  @db.Text
+    createdAt      DateTime @default(now())
+    description    String?  @db.Text
+    reporter       User     @relation("ReporterReports", fields: [reporterId], references: [id], onDelete: Cascade)
+    reported       User     @relation("ReportedReports", fields: [reportedUserId], references: [id], onDelete: Cascade)
+    actionTaken    String?
+
+    @@index([reporterId])
+    @@index([reportedUserId])
+}
